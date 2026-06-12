@@ -1,0 +1,161 @@
+---
+title: "Final Project"
+output: html_document
+date: "2026-06-12"
+---
+```{r}
+# =========================
+# FINAL PROJECT (FIXED)
+# Housing + Interest Rates Analysis
+# =========================
+
+# Install missing package (RUN ONCE ONLY)
+# install.packages("zoo")
+
+# Load libraries
+library(tidyverse)
+library(lubridate)
+library(ggplot2)
+library(readr)
+library(dplyr)
+library(zoo)
+```
+
+```{r}
+# =========================
+# 1. IMPORT DATA (YOUR FILES)
+# =========================
+
+zillow <- read_csv("C:/Users/fatik/Downloads/Housing$ZHVI.csv")
+mortgage <- read_csv("C:/Users/fatik/Downloads/MORTGAGE30US (1).csv")
+cpi <- read_csv("C:/Users/fatik/Downloads/CPIAUCSL.csv")
+```
+
+```{r}
+# =========================
+# 2. FIX ZILLOW (SEATTLE FILTER)
+# =========================
+
+# Check column names first (IMPORTANT)
+colnames(zillow)
+
+# Correct filter (your dataset uses RegionName, NOT City)
+seattle <- zillow %>%
+  filter(RegionName == "Seattle")
+
+# Convert wide → long format
+seattle_long <- seattle %>%
+  pivot_longer(
+    cols = starts_with("20"),
+    names_to = "date",
+    values_to = "zhvi"
+  ) %>%
+  mutate(
+    date = as.yearmon(date),
+    date = as.Date(date)
+  )
+```
+
+```{r}
+# =========================
+# 3. FIX FRED DATASETS
+# =========================
+
+# Mortgage rates
+mortgage <- mortgage %>%
+  rename(mortgage_rate = MORTGAGE30US,
+         date = observation_date)
+
+mortgage$date <- as.Date(mortgage$date)
+
+# CPI
+cpi <- cpi %>%
+  rename(cpi = CPIAUCSL,
+         date = observation_date)
+
+cpi$date <- as.Date(cpi$date)
+```
+
+```{r}
+# =========================
+# 4. MERGE DATASETS
+# =========================
+
+housing_final <- seattle_long %>%
+  left_join(mortgage, by = "date") %>%
+  left_join(cpi, by = "date")
+```
+
+```{r}
+# =========================
+# 5. MISSING DATA CHECK
+# =========================
+
+sum(is.na(housing_final))
+
+# Remove missing rows safely
+housing_final <- na.omit(housing_final)
+```
+
+```{r}
+# =========================
+# 6. TRANSFORM DATA
+# =========================
+
+housing_final <- housing_final %>%
+  mutate(
+    log_zhvi = log(zhvi),
+    real_zhvi = zhvi / cpi,
+    mortgage_lag3 = lag(mortgage_rate, 3),
+    mortgage_lag6 = lag(mortgage_rate, 6)
+  )
+
+housing_final <- na.omit(housing_final)
+```
+
+```{r}
+# =========================
+# 7. VISUALIZATION 1
+# =========================
+
+ggplot(housing_final, aes(x = date, y = real_zhvi)) +
+  geom_line() +
+  labs(
+    title = "Seattle Inflation-Adjusted Home Prices Over Time",
+    x = "Year",
+    y = "Real Home Value Index"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# =========================
+# 8. VISUALIZATION 2
+# =========================
+
+ggplot(housing_final, aes(x = mortgage_rate, y = log_zhvi)) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  labs(title = "Mortgage Rates vs Seattle Housing Prices")
+```
+
+```{r}
+# =========================
+# 9. CORRELATION
+# =========================
+
+cor(select(housing_final,
+           log_zhvi,
+           mortgage_rate,
+           cpi),
+    use = "complete.obs")
+```
+
+```{r}
+# =========================
+# 10. REGRESSION MODEL
+# =========================
+
+model <- lm(log_zhvi ~ mortgage_rate + cpi, data = housing_final)
+summary(model)
+```
